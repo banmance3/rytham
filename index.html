@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rhythm Beat Game</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&display=swap');
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box
+        }
+
+        body {
+            background: #0a0014;
+            font-family: 'Orbitron', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden
+        }
+
+        #app {
+            position: relative;
+            width: 500px;
+            height: 600px;
+            max-width: 100vw;
+            max-height: 100vh
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border-radius: 12px
+        }
+
+        #ui {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none
+        }
+
+        #score {
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #fff;
+            font-size: 16px;
+            text-shadow: 0 0 10px rgba(255, 0, 255, .5)
+        }
+
+        #combo {
+            position: absolute;
+            top: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #ffd700;
+            font-size: 12px;
+            min-height: 18px
+        }
+
+        #rating {
+            position: absolute;
+            top: 60%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 24px;
+            color: #0f0;
+            opacity: 0;
+            transition: opacity .3s;
+            text-shadow: 0 0 20px currentColor
+        }
+
+        #ov {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            background: rgba(0, 0, 0, .9);
+            padding: 40px;
+            border-radius: 20px;
+            border: 2px solid rgba(255, 0, 255, .3);
+            pointer-events: all
+        }
+
+        #ov h1 {
+            font-size: 20px;
+            margin-bottom: 10px;
+            background: linear-gradient(90deg, #f0f, #0ff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent
+        }
+
+        #ov p {
+            color: #888;
+            font-size: 10px;
+            margin-bottom: 15px;
+            line-height: 1.8
+        }
+
+        #ov button {
+            padding: 10px 30px;
+            font-family: 'Orbitron';
+            font-size: 12px;
+            background: linear-gradient(135deg, #f0f, #0ff);
+            color: #fff;
+            border: none;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: transform .2s
+        }
+
+        #ov button:hover {
+            transform: scale(1.05)
+        }
+
+        #keys {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 5px;
+            font-size: 10px;
+            color: rgba(255, 255, 255, .3)
+        }
+
+        .lane-key {
+            width: 60px;
+            text-align: center;
+            padding: 3px;
+            border: 1px solid rgba(255, 255, 255, .1);
+            border-radius: 4px;
+            pointer-events: all
+        }
+
+        @media(max-width:500px) {
+            .lane-key {
+                width: 50px;
+                font-size: 8px
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="app">
+        <canvas id="game"></canvas>
+        <div id="ui">
+            <div id="score">0</div>
+            <div id="combo"></div>
+            <div id="rating"></div>
+            <div id="ov">
+                <h1>🎵 RHYTHM BEATS</h1>
+                <p>Hit the notes as they reach the line!<br>Keys: D F J K (or tap lanes)<br>Music is generated live!</p>
+                <button onclick="startGame()">PLAY</button>
+            </div>
+            <div id="keys">
+                <div class="lane-key" ontouchstart="hitLane(0,event)">D</div>
+                <div class="lane-key" ontouchstart="hitLane(1,event)">F</div>
+                <div class="lane-key" ontouchstart="hitLane(2,event)">J</div>
+                <div class="lane-key" ontouchstart="hitLane(3,event)">K</div>
+            </div>
+        </div>
+    </div>
+    <script>
+        const C = document.getElementById('game'), ctx = C.getContext('2d');
+        const GW = 500, GH = 600; C.width = GW; C.height = GH;
+        const LANES = 4, LANE_W = GW / LANES, HIT_Y = GH - 80, NOTE_SPEED = 3;
+        const LANE_COLORS = ['#f44', '#fa0', '#4af', '#a0f'];
+        const LANE_KEYS = ['d', 'f', 'j', 'k'];
+        let audioCtx, notes = [], score = 0, combo = 0, maxCombo = 0, gameActive = false, songTime = 0, noteIndex = 0;
+        let songNotes = [], hitEffects = [], particles = [];
+
+        function generateSong() {
+            songNotes = [];
+            const patterns = [[0, 2], [1, 3], [0, 1, 2], [2, 3], [0], [3], [1, 2], [0, 3]];
+            let t = 2000;
+            for (let i = 0; i < 120; i++) {
+                const pattern = patterns[Math.floor(Math.random() * patterns.length)];
+                const gap = 300 + Math.random() * 300;
+                pattern.forEach(lane => {
+                    songNotes.push({ time: t, lane });
+                });
+                t += gap;
+                if (i % 8 === 7) t += 400; // breath
+            }
+            songNotes.sort((a, b) => a.time - b.time);
+        }
+
+        function playNote(freq, dur) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine'; osc.frequency.value = freq;
+            gain.gain.setValueAtTime(.15, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(.001, audioCtx.currentTime + dur);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + dur);
+        }
+
+        function playHitSound(lane) {
+            const freqs = [261.63, 329.63, 392, 523.25]; // C E G C5
+            playNote(freqs[lane], .15);
+        }
+
+        function playBeat() {
+            if (!audioCtx || !gameActive) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'square'; osc.frequency.value = 80;
+            gain.gain.setValueAtTime(.05, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(.001, audioCtx.currentTime + .05);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + .05);
+        }
+
+        let beatTimer = 0;
+        function startGame() {
+            document.getElementById('ov').style.display = 'none';
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            score = 0; combo = 0; maxCombo = 0; songTime = 0; noteIndex = 0;
+            notes = []; hitEffects = []; particles = [];
+            generateSong(); gameActive = true; beatTimer = 0;
+        }
+
+        function hitLane(lane, e) {
+            if (e) e.preventDefault();
+            if (!gameActive) return;
+            // Find closest note in lane
+            let closest = null, closestDist = Infinity;
+            notes.forEach(n => {
+                if (n.lane === lane && !n.hit) {
+                    const dist = Math.abs(n.y - HIT_Y);
+                    if (dist < closestDist) { closestDist = dist; closest = n; }
+                }
+            });
+            hitEffects.push({ lane, timer: 8 });
+            if (closest && closestDist < 50) {
+                closest.hit = true;
+                playHitSound(lane);
+                let rating = '', points = 0, color = '';
+                if (closestDist < 15) { rating = 'PERFECT'; points = 100; color = '#ffd700'; }
+                else if (closestDist < 30) { rating = 'GREAT'; points = 50; color = '#0f0'; }
+                else { rating = 'GOOD'; points = 25; color = '#0af'; }
+                score += points * (1 + Math.floor(combo / 10));
+                combo++; maxCombo = Math.max(maxCombo, combo);
+                showRating(rating, color);
+                for (let i = 0; i < 6; i++)particles.push({ x: lane * LANE_W + LANE_W / 2, y: HIT_Y, vx: (Math.random() - .5) * 4, vy: -(Math.random() * 5 + 2), life: 20, color: LANE_COLORS[lane] });
+            } else {
+                combo = 0; showRating('MISS', '#f44');
+            }
+        }
+
+        function showRating(text, color) {
+            const el = document.getElementById('rating');
+            el.textContent = text; el.style.color = color; el.style.opacity = 1;
+            setTimeout(() => el.style.opacity = 0, 400);
+        }
+
+        document.addEventListener('keydown', e => {
+            const idx = LANE_KEYS.indexOf(e.key.toLowerCase());
+            if (idx >= 0) hitLane(idx);
+        });
+
+        function update() {
+            if (!gameActive) return;
+            songTime += 16.67;
+            beatTimer++; if (beatTimer % 30 === 0) playBeat();
+            // Spawn notes
+            while (noteIndex < songNotes.length && songNotes[noteIndex].time <= songTime + 800) {
+                const sn = songNotes[noteIndex];
+                notes.push({ lane: sn.lane, y: -20, hit: false });
+                noteIndex++;
+            }
+            // Move notes
+            notes.forEach(n => { if (!n.hit) n.y += NOTE_SPEED; });
+            // Miss check
+            notes = notes.filter(n => {
+                if (n.y > GH && !n.hit) { combo = 0; return false; }
+                if (n.hit && n.y > HIT_Y + 20) return false;
+                return true;
+            });
+            // Check song end
+            if (noteIndex >= songNotes.length && notes.length === 0) {
+                gameActive = false;
+                document.getElementById('ov').innerHTML = `<h1>🎵 SONG COMPLETE!</h1><p>Score: ${score}<br>Max Combo: ${maxCombo}x</p><button onclick="startGame()">PLAY AGAIN</button>`;
+                document.getElementById('ov').style.display = 'block';
+            }
+            document.getElementById('score').textContent = score;
+            document.getElementById('combo').textContent = combo > 1 ? combo + 'x COMBO' : '';
+        }
+
+        function render() {
+            // Background
+            ctx.fillStyle = '#0a0014'; ctx.fillRect(0, 0, GW, GH);
+            // Lane dividers
+            for (let i = 0; i <= LANES; i++) {
+                ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 1;
+                ctx.beginPath(); ctx.moveTo(i * LANE_W, 0); ctx.lineTo(i * LANE_W, GH); ctx.stroke();
+            }
+            // Lane glow on bottom
+            for (let i = 0; i < LANES; i++) {
+                const g = ctx.createLinearGradient(0, HIT_Y - 50, 0, HIT_Y + 30);
+                g.addColorStop(0, 'transparent'); g.addColorStop(1, LANE_COLORS[i] + '15');
+                ctx.fillStyle = g; ctx.fillRect(i * LANE_W, HIT_Y - 50, LANE_W, 80);
+            }
+            // Hit line
+            ctx.strokeStyle = 'rgba(255,255,255,.4)'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(0, HIT_Y); ctx.lineTo(GW, HIT_Y); ctx.stroke();
+            // Hit zone circles
+            for (let i = 0; i < LANES; i++) {
+                ctx.strokeStyle = LANE_COLORS[i] + '60'; ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.arc(i * LANE_W + LANE_W / 2, HIT_Y, 18, 0, Math.PI * 2); ctx.stroke();
+            }
+            // Hit effects
+            hitEffects = hitEffects.filter(h => {
+                h.timer--;
+                ctx.fillStyle = LANE_COLORS[h.lane] + (Math.floor(h.timer / 8 * 15).toString(16).padStart(1, '0')) + '0';
+                ctx.fillRect(h.lane * LANE_W, HIT_Y - 30, LANE_W, 60);
+                return h.timer > 0;
+            });
+            // Notes
+            notes.forEach(n => {
+                if (n.hit) return;
+                const cx = n.lane * LANE_W + LANE_W / 2;
+                // Glow
+                ctx.shadowColor = LANE_COLORS[n.lane]; ctx.shadowBlur = 15;
+                ctx.fillStyle = LANE_COLORS[n.lane];
+                ctx.beginPath(); ctx.roundRect(cx - 20, n.y - 8, 40, 16, 8); ctx.fill();
+                ctx.shadowBlur = 0;
+                // Inner highlight
+                ctx.fillStyle = 'rgba(255,255,255,.3)';
+                ctx.beginPath(); ctx.roundRect(cx - 15, n.y - 5, 30, 10, 5); ctx.fill();
+            });
+            // Particles
+            particles = particles.filter(p => {
+                p.x += p.vx; p.y += p.vy; p.vy += .1; p.life--;
+                ctx.globalAlpha = p.life / 20; ctx.fillStyle = p.color;
+                ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI * 2); ctx.fill();
+                ctx.globalAlpha = 1;
+                return p.life > 0;
+            });
+            // Scrolling background particles
+            const t = Date.now() / 50;
+            ctx.fillStyle = 'rgba(255,0,255,.03)';
+            for (let i = 0; i < 20; i++) {
+                const x = (Math.sin(t * .01 + i) * GW / 2 + GW / 2);
+                const y = (t + i * 60) % GH;
+                ctx.beginPath(); ctx.arc(x, y, 1.5, 0, Math.PI * 2); ctx.fill();
+            }
+        }
+
+        function loop() { update(); render(); requestAnimationFrame(loop); }
+        loop();
+    </script>
+</body>
+
+</html>
